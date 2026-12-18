@@ -1,0 +1,327 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.get('email_verified', false) == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Admin Panel access strictly restricted to pm8549013@gmail.com (verified Google email)
+    function isAdmin() {
+      return isVerifiedUser() && request.auth.token.get('email', '') == 'pm8549013@gmail.com';
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isNonNegNumber(val, maxVal) {
+      return val is number && val >= 0 && val <= maxVal;
+    }
+
+    function isValidCareerStats(stats) {
+      return stats is map
+        && stats.keys().size() == 3
+        && stats.keys().hasAll(['matchesPlayed', 'totalKills', 'totalBooyahs'])
+        && isNonNegNumber(stats.matchesPlayed, 1000000)
+        && isNonNegNumber(stats.totalKills, 10000000)
+        && isNonNegNumber(stats.totalBooyahs, 1000000);
+    }
+
+    function isValidCharConfig(cfg) {
+      return cfg is map
+        && cfg.keys().hasAll([
+          'callsign',
+          'modelId',
+          'glooSkin',
+          'parachuteSkin',
+          'profileAvatarId',
+          'profileBannerId',
+          'primaryColor',
+          'secondaryColor',
+          'accentColor'
+        ])
+        && (cfg.keys().size() == 9 || (cfg.keys().size() == 10 && 'baseCharacterId' in cfg))
+        && cfg.callsign is string && cfg.callsign.size() >= 1 && cfg.callsign.size() <= 24;
+    }
+
+    function isValidPlayerAccount(data, expectedUid) {
+      return data.keys().size() == 23
+      && data.keys().hasAll([
+        'uid', 'gameUid', 'callsign', 'bio', 'gold', 'diamonds', 'ppTokens',
+        'level', 'rankPoints', 'booyahXp', 'brMatchesPlayed',
+        'elitePassUnlocked', 'ytSubClaimed', 'spBadge', 'likes',
+        'claimedPassTiers', 'ownedItems', 'claimedDays', 'claimedMail',
+        'careerStats', 'charConfig', 'createdAt', 'updatedAt'
+      ])
+      && data.uid == expectedUid
+      && data.gameUid is string && data.gameUid.matches('^[0-9]{9,10}$')
+      && data.callsign is string && data.callsign.size() >= 1 && data.callsign.size() <= 24
+      && data.bio is string && data.bio.size() <= 120
+      && isNonNegNumber(data.gold, 100000000)
+      && isNonNegNumber(data.diamonds, 100000000)
+      && isNonNegNumber(data.ppTokens, 100000000)
+      && isNonNegNumber(data.level, 200) && data.level >= 1
+      && isNonNegNumber(data.rankPoints, 1000000)
+      && isNonNegNumber(data.booyahXp, 10000000)
+      && isNonNegNumber(data.brMatchesPlayed, 1000000)
+      && data.elitePassUnlocked is bool
+      && data.ytSubClaimed is bool
+      && data.spBadge is bool
+      && isNonNegNumber(data.likes, 10000000)
+      && data.claimedPassTiers is list && data.claimedPassTiers.size() <= 100
+      && data.ownedItems is list && data.ownedItems.size() <= 200
+      && data.claimedDays is list && data.claimedDays.size() <= 31
+      && data.claimedMail is list && data.claimedMail.size() <= 100
+      && isValidCareerStats(data.careerStats)
+      && isValidCharConfig(data.charConfig)
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    // Low-expression-count player update validation + anti-cheat progression bounds
+    function isValidOwnerPlayerUpdate(data, prev) {
+      return data.uid == prev.uid
+        && data.gameUid == prev.gameUid
+        && data.createdAt == prev.createdAt
+        && data.updatedAt is timestamp
+        && data.updatedAt <= request.time
+        && isNonNegNumber(data.gold, 100000000)
+        && data.gold <= prev.gold + 50000
+        && isNonNegNumber(data.diamonds, 100000000)
+        && data.diamonds <= prev.diamonds + 5000
+        && isNonNegNumber(data.ppTokens, 100000000)
+        && data.ppTokens <= prev.ppTokens + 5000
+        && isNonNegNumber(data.level, 200)
+        && data.level >= prev.level
+        && data.level <= prev.level + 5
+        && isNonNegNumber(data.rankPoints, 1000000)
+        && data.rankPoints <= prev.rankPoints + 500
+        && (data.spBadge == prev.spBadge)
+        && data.careerStats.matchesPlayed >= prev.careerStats.matchesPlayed
+        && data.careerStats.matchesPlayed <= prev.careerStats.matchesPlayed + 5
+        && data.careerStats.totalKills >= prev.careerStats.totalKills
+        && data.careerStats.totalKills <= prev.careerStats.totalKills + 60
+        && data.careerStats.totalBooyahs >= prev.careerStats.totalBooyahs
+        && data.careerStats.totalBooyahs <= prev.careerStats.totalBooyahs + 5;
+    }
+
+    function isValidServerConfig(data) {
+      return data.keys().hasAll(['serverOnline', 'updatedByEmail', 'updatedAt'])
+        && data.keys().size() <= 20
+        && data.serverOnline is bool
+        && data.updatedByEmail == 'pm8549013@gmail.com'
+        && data.updatedAt is timestamp
+        && data.updatedAt <= request.time
+        && (!('maintenanceMessage' in data) || (data.maintenanceMessage is string && data.maintenanceMessage.size() <= 300))
+        && (!('updateRequired' in data) || data.updateRequired is bool)
+        && (!('minVersionCode' in data) || (isNonNegNumber(data.minVersionCode, 100000) && data.minVersionCode >= 1))
+        && (!('latestVersionName' in data) || (data.latestVersionName is string && data.latestVersionName.size() <= 40))
+        && (!('updateUrl' in data) || (data.updateUrl is string && data.updateUrl.size() <= 500 && (data.updateUrl == '' || data.updateUrl.matches('^https?://.*$'))))
+        && (!('updateNotes' in data) || (data.updateNotes is string && data.updateNotes.size() <= 300))
+        && (!('otaVersion' in data) || isNonNegNumber(data.otaVersion, 1000000))
+        && (!('otaBundleUrl' in data) || (data.otaBundleUrl is string && data.otaBundleUrl.size() <= 500 && (data.otaBundleUrl == '' || data.otaBundleUrl.matches('^https://.*$'))))
+        && (!('otaSha256' in data) || (data.otaSha256 is string && data.otaSha256.size() <= 64))
+        && (!('luckRoyaleEnabled' in data) || data.luckRoyaleEnabled is bool)
+        && (!('royaleSpinCostGold' in data) || isNonNegNumber(data.royaleSpinCostGold, 100000))
+        && (!('royaleSpinCostDiamonds' in data) || isNonNegNumber(data.royaleSpinCostDiamonds, 10000))
+        && (!('liveEvents' in data) || (data.liveEvents is list && data.liveEvents.size() <= 20))
+        && (!('liveRoyalePrizes' in data) || (data.liveRoyalePrizes is list && data.liveRoyalePrizes.size() <= 24))
+        && (!('liveBanners' in data) || (data.liveBanners is list && data.liveBanners.size() <= 20));
+    }
+
+    function isValidScoreSubmission(data) {
+      return data.keys().size() == 10
+        && data.keys().hasAll([
+          'uid',
+          'mode',
+          'kills',
+          'damage',
+          'placement',
+          'durationSec',
+          'integritySig',
+          'nonce',
+          'source',
+          'createdAt'
+        ])
+        && data.uid == request.auth.uid
+        && data.mode is string && data.mode.size() >= 2 && data.mode.size() <= 24
+        && isNonNegNumber(data.kills, 50)
+        && isNonNegNumber(data.damage, 25000)
+        && data.placement is number && data.placement >= 1 && data.placement <= 52
+        && data.durationSec is number && data.durationSec >= 5 && data.durationSec <= 3600
+        && data.integritySig is string && data.integritySig.size() >= 16 && data.integritySig.size() <= 128
+        && data.nonce is string && data.nonce.size() >= 8 && data.nonce.size() <= 64
+        && (data.source == 'android_keystore' || data.source == 'web_hmac')
+        && data.createdAt is timestamp
+        && data.createdAt <= request.time;
+    }
+
+    function isValidArmy(data, expectedId) {
+      return data.keys().size() == 17
+      && data.keys().hasAll([
+        'id', 'armyCode', 'name', 'tag', 'emblemId', 'slogan', 'notice',
+        'joinMode', 'minLevel', 'leaderUid', 'leaderName', 'seasonGlory',
+        'totalGlory', 'memberCount', 'visibility', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.id) && data.id == expectedId
+      && data.armyCode is string && data.armyCode.matches('^[0-9]{6,12}$')
+      && data.name is string && data.name.size() >= 3 && data.name.size() <= 20
+      && data.tag is string && data.tag.matches('^[A-Z0-9]{2,5}$')
+      && data.visibility == 'public'
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidArmyMember(data, expectedMemberUid) {
+      return data.keys().size() == 8
+      && data.keys().hasAll([
+        'uid', 'gameUid', 'callsign', 'role', 'seasonGlory', 'totalGlory', 'joinedAt', 'updatedAt'
+      ])
+      && data.uid == expectedMemberUid
+      && data.gameUid is string && data.gameUid.matches('^[0-9]{9,10}$')
+      && (data.role == 'leader' || data.role == 'officer' || data.role == 'member')
+      && data.joinedAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    match /serverConfig/{configId} {
+      // Single live config doc ('live') readable by loading screen to enforce maintenance & APK updates;
+      // writes strictly restricted to verified Admin pm8549013@gmail.com.
+      allow get: if configId == 'live';
+      allow list: if isAdmin();
+      allow create, update: if configId == 'live' && isAdmin() && isValidServerConfig(request.resource.data);
+      allow delete: if false;
+    }
+
+    match /scoreSubmissions/{submissionId} {
+      allow get: if isSignedIn() && isValidId(submissionId) && (resource.data.uid == request.auth.uid || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+      allow create: if isSignedIn() && isValidId(submissionId) && isValidScoreSubmission(request.resource.data);
+      allow update, delete: if isAdmin();
+    }
+
+    match /players/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isSignedIn() && isAdmin();
+
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidPlayerAccount(request.resource.data, userId)
+        && request.resource.data.gold <= 10000
+        && request.resource.data.diamonds <= 1000
+        && request.resource.data.createdAt <= request.time
+        && request.resource.data.updatedAt <= request.time;
+
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && (
+          (isOwner(userId) && isValidOwnerPlayerUpdate(request.resource.data, resource.data))
+          || (isAdmin() && request.resource.data.uid == resource.data.uid && request.resource.data.createdAt == resource.data.createdAt && request.resource.data.updatedAt is timestamp)
+        );
+
+      allow delete: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+    }
+
+    match /armies/{armyId} {
+      allow get: if isSignedIn() && isValidId(armyId);
+      allow list: if isSignedIn() && resource.data.visibility == 'public';
+
+      allow create: if isSignedIn()
+        && isValidId(armyId)
+        && isValidArmy(request.resource.data, armyId)
+        && request.resource.data.leaderUid == request.auth.uid
+        && request.resource.data.memberCount == 1;
+
+      allow update: if isSignedIn() && isValidId(armyId) && isValidArmy(request.resource.data, armyId)
+        && (resource.data.leaderUid == request.auth.uid || isAdmin());
+
+      allow delete: if isSignedIn() && isValidId(armyId) && (resource.data.leaderUid == request.auth.uid || isAdmin());
+
+      match /members/{memberUid} {
+        allow get: if isSignedIn() && isValidId(armyId) && isValidId(memberUid);
+        allow list: if isSignedIn() && exists(/databases/$(database)/documents/armies/$(armyId));
+        allow create: if isSignedIn() && isValidId(armyId) && isValidId(memberUid) && isValidArmyMember(request.resource.data, memberUid) && (isOwner(memberUid) || isAdmin());
+        allow update: if isSignedIn() && isValidId(armyId) && isValidId(memberUid) && isValidArmyMember(request.resource.data, memberUid) && (isOwner(memberUid) || isAdmin());
+        allow delete: if isSignedIn() && isValidId(armyId) && isValidId(memberUid) && (isOwner(memberUid) || isAdmin());
+      }
+    }
+
+    // Real-Time Online Multiplayer Collections (all strictly gated behind Google Sign-In)
+    match /onlinePresence/{gameUid} {
+      allow get, list: if isSignedIn();
+      allow create: if isSignedIn()
+        && isValidId(gameUid)
+        && request.resource.data.authUid == request.auth.uid
+        && request.resource.data.uid == gameUid;
+      allow update: if isSignedIn()
+        && isValidId(gameUid)
+        && (
+          (resource.data.authUid == request.auth.uid && request.resource.data.authUid == resource.data.authUid)
+          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likes', 'updatedAt'])
+              && request.resource.data.likes is number
+              && request.resource.data.likes == resource.data.likes + 1)
+        );
+      allow delete: if isSignedIn() && (resource.data.authUid == request.auth.uid || isAdmin());
+    }
+
+    match /friendships/{pairId} {
+      allow get, list: if isSignedIn();
+      allow create: if isSignedIn() && isValidId(pairId) && request.resource.data.fromAuthUid == request.auth.uid;
+      allow update, delete: if isSignedIn() && isValidId(pairId);
+    }
+
+    match /onlineInvites/{targetUid}/items/{inviteId} {
+      allow get, list, create, update, delete: if isSignedIn() && isValidId(targetUid) && isValidId(inviteId);
+    }
+
+    match /onlineSquads/{squadId} {
+      allow get, list, create, update, delete: if isSignedIn() && isValidId(squadId);
+    }
+
+    match /matchQueues/{queueKey}/tickets/{ticketId} {
+      allow get, list, create, update, delete: if isSignedIn() && isValidId(queueKey) && isValidId(ticketId);
+    }
+
+    match /customRooms/{roomId} {
+      allow get, list, create, update, delete: if isSignedIn() && isValidId(roomId);
+    }
+
+    match /worldChat/{msgId} {
+      allow get, list: if isSignedIn();
+      allow create: if isSignedIn()
+        && isValidId(msgId)
+        && request.resource.data.authUid == request.auth.uid
+        && request.resource.data.text is string
+        && request.resource.data.text.size() >= 1
+        && request.resource.data.text.size() <= 160;
+      allow update: if false;
+      allow delete: if isAdmin();
+    }
+
+    match /onlineMatches/{matchId} {
+      allow get, list, create, update, delete: if isSignedIn() && isValidId(matchId);
+
+      match /states/{uid} {
+        allow get, list, create, update, delete: if isSignedIn() && isValidId(uid);
+      }
+
+      match /events/{evtId} {
+        allow get, list, create, delete: if isSignedIn() && isValidId(evtId);
+      }
+    }
+  }
+}

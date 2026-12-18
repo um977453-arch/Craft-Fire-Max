@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <title>Craft Fire</title>
+    <meta name="description" content="3D Battle Royale with Custom Character Studio and GLB Map & Character Importer" />
+    <meta property="og:title" content="League Max — 3D Battle Royale" />
+    <meta property="og:description" content="3D Battle Royale with Custom Character Studio and GLB Map & Character Importer" />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+        <script>
+      (function () {
+        if (typeof window === 'undefined' || !window.fetch) return;
+        var origFetch = window.fetch.bind(window);
+        function jsonResp(obj, status) {
+          return new Response(JSON.stringify(obj), {
+            status: status || 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        window.fetch = function (input, init) {
+          try {
+            var url = typeof input === 'string' ? input : (input && input.url) || '';
+            var path = '';
+            if (url.indexOf('/api/') === 0) {
+              path = url;
+            } else if (url.indexOf('https://appassets.androidplatform.net/api/') === 0) {
+              path = url.slice('https://appassets.androidplatform.net'.length);
+            }
+            if (path) {
+              if (path.indexOf('/api/health') === 0) {
+                return Promise.resolve(jsonResp({ ok: true, mode: 'android-standalone' }));
+              }
+              if (path.indexOf('/api/profile/check-name') === 0) {
+                return Promise.resolve(jsonResp({ ok: true, available: true }));
+              }
+              if (path.indexOf('/api/profile/change-name') === 0) {
+                return Promise.resolve(jsonResp({ ok: true }));
+              }
+              if (path.indexOf('/api/rank/leaderboard') === 0) {
+                return Promise.resolve(jsonResp({ ok: true, players: [], totalPlayers: 0 }));
+              }
+              if (path.indexOf('/api/army/state') === 0) {
+                return Promise.resolve(jsonResp({ ok: true, army: null }));
+              }
+              if (path.indexOf('/api/army/glory') === 0) {
+                return Promise.resolve(jsonResp({ ok: true }));
+              }
+              if (path.indexOf('/api/auth/me') === 0) {
+                return Promise.resolve(jsonResp({ authenticated: false }));
+              }
+              return Promise.resolve(
+                jsonResp({ ok: false, error: 'Offline solo & Firebase mode active.' }, 503)
+              );
+            }
+          } catch (_) {}
+          return origFetch(input, init);
+        };
+      })();
+    </script>
+    <script type="module" crossorigin src="/assets/DtH8Igrh.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/DcMe8ctR.css">
+  </head>
+  <body class="bg-[#0d0e14] text-white overflow-hidden select-none" style="background:#0b0c12;margin:0;">
+    <div id="root"></div>
+  </body>
+</html>
+

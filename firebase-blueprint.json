@@ -1,0 +1,143 @@
+{
+  "entities": {
+    "PlayerAccount": {
+      "title": "PlayerAccount",
+      "description": "Cloud-backed Craft Fire player account with server-validated progression and anti-cheat delta bounds",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "gameUid": { "type": "string" },
+        "callsign": { "type": "string" },
+        "bio": { "type": "string" },
+        "gold": { "type": "number" },
+        "diamonds": { "type": "number" },
+        "ppTokens": { "type": "number" },
+        "level": { "type": "number" },
+        "rankPoints": { "type": "number" },
+        "booyahXp": { "type": "number" },
+        "brMatchesPlayed": { "type": "number" },
+        "elitePassUnlocked": { "type": "boolean" },
+        "ytSubClaimed": { "type": "boolean" },
+        "spBadge": { "type": "boolean" },
+        "likes": { "type": "number" },
+        "claimedPassTiers": { "type": "array" },
+        "ownedItems": { "type": "array" },
+        "claimedDays": { "type": "array" },
+        "claimedMail": { "type": "array" },
+        "careerStats": { "type": "object" },
+        "charConfig": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "gameUid",
+        "callsign",
+        "bio",
+        "gold",
+        "diamonds",
+        "ppTokens",
+        "level",
+        "rankPoints",
+        "booyahXp",
+        "brMatchesPlayed",
+        "elitePassUnlocked",
+        "ytSubClaimed",
+        "spBadge",
+        "likes",
+        "claimedPassTiers",
+        "ownedItems",
+        "claimedDays",
+        "claimedMail",
+        "careerStats",
+        "charConfig",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ServerConfig": {
+      "title": "ServerConfig",
+      "description": "Live server configuration controlled exclusively by admin pm8549013@gmail.com for server maintenance gate, forced APK updates, live events, Luck Royale, and startup banners",
+      "type": "object",
+      "properties": {
+        "serverOnline": { "type": "boolean" },
+        "maintenanceMessage": { "type": "string" },
+        "updateRequired": { "type": "boolean" },
+        "minVersionCode": { "type": "number" },
+        "latestVersionName": { "type": "string" },
+        "updateUrl": { "type": "string" },
+        "updateNotes": { "type": "string" },
+        "luckRoyaleEnabled": { "type": "boolean" },
+        "royaleSpinCostSilver": { "type": "number" },
+        "royaleSpinCostGold": { "type": "number" },
+        "liveEvents": { "type": "array" },
+        "liveRoyalePrizes": { "type": "array" },
+        "liveBanners": { "type": "array" },
+        "updatedBy": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "serverOnline",
+        "maintenanceMessage",
+        "updateRequired",
+        "minVersionCode",
+        "latestVersionName",
+        "updateUrl",
+        "updateNotes",
+        "luckRoyaleEnabled",
+        "royaleSpinCostSilver",
+        "royaleSpinCostGold",
+        "liveEvents",
+        "liveRoyalePrizes",
+        "liveBanners",
+        "updatedBy",
+        "updatedAt"
+      ]
+    },
+    "ScoreSubmission": {
+      "title": "ScoreSubmission",
+      "description": "Server-validated match score record with integrity signature",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "mode": { "type": "string" },
+        "kills": { "type": "number" },
+        "damage": { "type": "number" },
+        "placement": { "type": "number" },
+        "durationSec": { "type": "number" },
+        "rpDelta": { "type": "number" },
+        "silverEarned": { "type": "number" },
+        "goldEarned": { "type": "number" },
+        "integritySig": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "mode",
+        "kills",
+        "damage",
+        "placement",
+        "durationSec",
+        "rpDelta",
+        "silverEarned",
+        "goldEarned",
+        "integritySig",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/players/{userId}": {
+      "schema": { "$ref": "#/entities/PlayerAccount" },
+      "description": "Owner-isolated player account profiles with anti-cheat progression bounds"
+    },
+    "/serverConfig/{configId}": {
+      "schema": { "$ref": "#/entities/ServerConfig" },
+      "description": "Live Craft Fire server state, maintenance gate, update gate, events, Luck Royale, and banners (admin pm8549013@gmail.com only writes)"
+    },
+    "/scoreSubmissions/{submissionId}": {
+      "schema": { "$ref": "#/entities/ScoreSubmission" },
+      "description": "Immutable server-validated match score submissions"
+    }
+  }
+}

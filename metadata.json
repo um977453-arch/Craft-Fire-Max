@@ -1,0 +1,6 @@
+{
+  "name": "Craft Fire",
+  "description": "3D Battle Royale with Custom Character Studio and GLB Map & Character Importer",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
