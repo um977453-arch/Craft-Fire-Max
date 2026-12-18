@@ -32,21 +32,20 @@ jobs:
           echo "OTA Bundle SHA-256: $(cat craftfire-ota-sha256.txt)"
           ls -lh craftfire-ota-bundle.zip craftfire-ota-sha256.txt
 
-      - name: Create or update GitHub Release (ota-latest)
+      - name: Create new immutable GitHub Release (latest)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_NUMBER: ${{ github.run_number }}
         run: |
-          TAG="ota-latest"
+          TAG="ota-v${RUN_NUMBER}"
           SHA_VALUE="$(cat craftfire-ota-sha256.txt)"
-          NOTES="Automatic Craft Fire OTA game bundle (SHA-256: ${SHA_VALUE})."
+          NOTES="Automatic Craft Fire OTA game bundle v${RUN_NUMBER} (SHA-256: ${SHA_VALUE})."
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" craftfire-ota-bundle.zip craftfire-ota-sha256.txt --clobber
-            gh release edit "$TAG" --notes "$NOTES"
-          else
-            gh release create "$TAG" craftfire-ota-bundle.zip craftfire-ota-sha256.txt \
-              --title "Craft Fire OTA Latest" \
-              --notes "$NOTES" \
-              --latest
+            TAG="ota-v${RUN_NUMBER}-$(date +%s)"
           fi
-          echo "Published fixed OTA URL:"
-          echo "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/craftfire-ota-bundle.zip"
+          gh release create "$TAG" craftfire-ota-bundle.zip craftfire-ota-sha256.txt \
+            --title "Craft Fire OTA v${RUN_NUMBER}" \
+            --notes "$NOTES" \
+            --latest
+          echo "Fixed latest OTA URL (never changes):"
+          echo "https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/craftfire-ota-bundle.zip"
