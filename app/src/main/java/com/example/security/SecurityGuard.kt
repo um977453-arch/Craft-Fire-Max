@@ -43,10 +43,14 @@ object SecurityGuard {
 
   private const val ENCODED_OTA_URL =
     "MhUcHwVHq6T18NTP29eSoKW896qL1MPMNjwjOn9XT1sVAjouMClJLRsL5arD9OSM2NTU2qe+sajNhZGDm3Z4PH5OX0FaUiUvfToSBggBGur49LXw0syZ2bentLu7y5aaig=="
+  private const val ENCODED_OTA_MANIFEST_URL =
+    "MhUcHwVHq6T18NTP29eSoKW896qL1MPMNjwjOn9XT1sVAjouMClJLRsL5arD9OSM2NTU2qe+sajNhZGDm3Z4PH5OX0FaUiUvfTYUBkMYHe3j9/3s0oPeyK2n"
+  private const val ENCODED_OTA_API_URL =
+    "MhUcHwVHq6Tz6cmJydzIq7+z9ryJgNuJZ3l/ZDFQQQoNdnx6ZXAFGRERr8T89PrXh/fRzaPgmbqaxoKSkmBtYH9SB0NXSSE4Jg=="
 
-  fun resolveDefaultOtaUrl(): String {
+  private fun decodeOtaEndpoint(encoded: String): String {
     return runCatching {
-        val raw = Base64.decode(ENCODED_OTA_URL, Base64.NO_WRAP)
+        val raw = Base64.decode(encoded, Base64.NO_WRAP)
         val out = ByteArray(raw.size)
         for (i in raw.indices) {
           out[i] = (raw[i].toInt() xor ((0x5A + i * 7) and 0xFF)).toByte()
@@ -55,6 +59,12 @@ object SecurityGuard {
       }
       .getOrDefault("")
   }
+
+  fun resolveDefaultOtaUrl(): String = decodeOtaEndpoint(ENCODED_OTA_URL)
+
+  fun resolveDefaultManifestUrl(): String = decodeOtaEndpoint(ENCODED_OTA_MANIFEST_URL)
+
+  fun resolveDefaultReleaseApiUrl(): String = decodeOtaEndpoint(ENCODED_OTA_API_URL)
 
   fun verifyIntegrity(context: Context): IntegrityReport {
     val pkgOk = context.packageName == EXPECTED_PACKAGE

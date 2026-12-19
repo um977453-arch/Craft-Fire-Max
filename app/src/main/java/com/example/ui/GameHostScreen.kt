@@ -89,6 +89,7 @@ import com.example.firebase.findActivity
 import com.example.firebase.isAuthorizedAdmin
 import com.example.security.SecurityGuard
 import com.example.web.LocalAssetInterceptor
+import com.example.web.OtaReleaseInfo
 import com.example.web.OtaUpdateManager
 import com.example.web.OtaUpdateState
 import com.google.firebase.Firebase
@@ -120,7 +121,9 @@ fun GameHostScreen(modifier: Modifier = Modifier) {
   var isSignInBusy by remember { mutableStateOf(false) }
   var latestGoogleIdToken by remember { mutableStateOf<String?>(null) }
   var otaState by remember { mutableStateOf<OtaUpdateState>(OtaUpdateState.Idle) }
-  var attemptedOtaVersion by remember { mutableLongStateOf(0L) }
+  var pendingOtaRelease by remember { mutableStateOf<OtaReleaseInfo?>(null) }
+  var otaDismissedTag by remember { mutableStateOf("") }
+  var isOtaInstalling by remember { mutableStateOf(false) }
 
   var webViewRef by remember { mutableStateOf<WebView?>(null) }
   var pendingFileCallback by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
@@ -184,39 +187,76 @@ fun GameHostScreen(modifier: Modifier = Modifier) {
     }
   }
 
+  fun startOtaInstall(release: OtaReleaseInfo) {
+    if (isOtaInstalling) return
+    isOtaInstalling = true
+    pendingOtaRelease = null
+    coroutineScope.launch {
+      val result =
+        OtaUpdateManager.checkAndApplyUpdate(
+          context = context,
+          targetVersion = release.version,
+          bundleUrl = release.bundleUrl,
+          expectedSha256 = release.sha256,
+          releaseTag = release.tag,
+          forceUpdate = true,
+        ) { progressState ->
+          otaState = progressState
+        }
+
+      isOtaInstalling = false
+      if (result is OtaUpdateState.Applied) {
+        val toastText =
+          if (result.tag.isNotBlank()) {
+            context.getString(R.string.ota_updated_tag_toast, result.tag)
+          } else {
+            context.getString(R.string.ota_updated_toast, result.version)
+          }
+        Toast.makeText(context, toastText, Toast.LENGTH_LONG).show()
+        pageLoaded = false
+        hasLoadError = false
+        webViewRef?.loadUrl(LocalAssetInterceptor.START_URL)
+        otaState = OtaUpdateState.Idle
+      } else if (result is OtaUpdateState.Failed) {
+        Toast.makeText(context, result.message, Toast.LENGTH_LONG).show()
+        pendingOtaRelease = release
+        otaState = OtaUpdateState.Available(release)
+      }
+    }
+  }
+
+  // Zero-admin automatic update check directly against GitHub Releases on every app start
+  LaunchedEffect(Unit) {
+    val latest = OtaUpdateManager.fetchLatestAvailableRelease(context)
+    if (latest != null && latest.tag != otaDismissedTag && !isOtaInstalling) {
+      pendingOtaRelease = latest
+      otaState = OtaUpdateState.Available(latest)
+    }
+  }
+
+  // Optional Admin Panel override: still surfaces the same one-tap UPDATE button if bumped higher
   LaunchedEffect(serverConfig.otaVersion, serverConfig.otaBundleUrl, serverConfig.otaSha256) {
     val targetVer = serverConfig.otaVersion
     val url =
       serverConfig.otaBundleUrl.trim().ifBlank { SecurityGuard.resolveDefaultOtaUrl() }
     if (targetVer <= 0L || !url.startsWith("https://", ignoreCase = true)) return@LaunchedEffect
     val installedVer = OtaUpdateManager.getInstalledVersion(context)
-    if (targetVer <= installedVer || targetVer == attemptedOtaVersion) return@LaunchedEffect
-    attemptedOtaVersion = targetVer
-
-    val result =
-      OtaUpdateManager.checkAndApplyUpdate(
-        context = context,
-        targetVersion = targetVer,
-        bundleUrl = url,
-        expectedSha256 = serverConfig.otaSha256,
-      ) { progressState ->
-        otaState = progressState
-      }
-
-    if (result is OtaUpdateState.Applied) {
-      Toast.makeText(
-          context,
-          context.getString(R.string.ota_updated_toast, result.version),
-          Toast.LENGTH_LONG,
+    val manualTag = "ota-v$targetVer"
+    if (targetVer <= installedVer || manualTag == otaDismissedTag || isOtaInstalling) {
+      return@LaunchedEffect
+    }
+    if (pendingOtaRelease == null || targetVer > (pendingOtaRelease?.version ?: 0L)) {
+      val info =
+        OtaReleaseInfo(
+          version = targetVer,
+          tag = manualTag,
+          bundleUrl = url,
+          sha256 = serverConfig.otaSha256.trim().lowercase(),
+          sizeBytes = 0L,
+          notes = context.getString(R.string.ota_available_subtitle),
         )
-        .show()
-      pageLoaded = false
-      hasLoadError = false
-      webViewRef?.loadUrl(LocalAssetInterceptor.START_URL)
-      otaState = OtaUpdateState.Idle
-    } else if (result is OtaUpdateState.Failed) {
-      Toast.makeText(context, result.message, Toast.LENGTH_LONG).show()
-      otaState = OtaUpdateState.Idle
+      pendingOtaRelease = info
+      otaState = OtaUpdateState.Available(info)
     }
   }
 
@@ -563,9 +603,15 @@ fun GameHostScreen(modifier: Modifier = Modifier) {
     )
 
     val isOtaBusy = otaState is OtaUpdateState.Downloading || otaState is OtaUpdateState.Extracting
+    val activePendingRelease = pendingOtaRelease
+    val showOtaPrompt = activePendingRelease != null && !isOtaBusy
     AnimatedVisibility(
       visible =
-        (!pageLoaded && !hasLoadError) || isOtaBusy || isServerOfflineBlocked || isUpdateBlocked,
+        (!pageLoaded && !hasLoadError) ||
+          isOtaBusy ||
+          showOtaPrompt ||
+          isServerOfflineBlocked ||
+          isUpdateBlocked,
       exit = fadeOut(),
       modifier = Modifier.fillMaxSize().testTag("loading_overlay"),
     ) {
@@ -696,6 +742,95 @@ fun GameHostScreen(modifier: Modifier = Modifier) {
                     style = MaterialTheme.typography.labelLarge,
                   )
                 }
+              }
+            }
+          }
+        } else if (showOtaPrompt && activePendingRelease != null) {
+          val sizeLabel =
+            if (activePendingRelease.sizeBytes > 0L) {
+              val mb = activePendingRelease.sizeBytes / (1024f * 1024f)
+              " · %.1f MB".format(mb)
+            } else {
+              ""
+            }
+          Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+            tonalElevation = 8.dp,
+            modifier =
+              Modifier.align(Alignment.Center)
+                .fillMaxWidth()
+                .widthIn(max = 460.dp)
+                .padding(24.dp)
+                .testTag("ota_update_prompt_card"),
+          ) {
+            Column(
+              horizontalAlignment = Alignment.CenterHorizontally,
+              verticalArrangement = Arrangement.spacedBy(12.dp),
+              modifier = Modifier.padding(24.dp),
+            ) {
+              Icon(
+                imageVector = Icons.Filled.SystemUpdate,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(44.dp),
+              )
+              Text(
+                text = stringResource(R.string.ota_available_title),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Black,
+                textAlign = TextAlign.Center,
+              )
+              Text(
+                text = "${activePendingRelease.tag}$sizeLabel",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+              )
+              Text(
+                text =
+                  activePendingRelease.notes.ifBlank {
+                    stringResource(R.string.ota_available_subtitle)
+                  },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+              )
+              Button(
+                onClick = { startOtaInstall(activePendingRelease) },
+                enabled = !isOtaInstalling,
+                colors =
+                  ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                  ),
+                modifier =
+                  Modifier.fillMaxWidth().height(48.dp).testTag("ota_update_now_button"),
+              ) {
+                Icon(
+                  imageVector = Icons.Filled.SystemUpdate,
+                  contentDescription = null,
+                  modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.size(8.dp))
+                Text(
+                  text = stringResource(R.string.ota_update_now_button),
+                  fontWeight = FontWeight.Black,
+                )
+              }
+              TextButton(
+                onClick = {
+                  otaDismissedTag = activePendingRelease.tag
+                  pendingOtaRelease = null
+                  otaState = OtaUpdateState.Idle
+                },
+                modifier = Modifier.height(48.dp).testTag("ota_update_later_button"),
+              ) {
+                Text(
+                  text = stringResource(R.string.ota_update_later_button),
+                  style = MaterialTheme.typography.labelLarge,
+                )
               }
             }
           }

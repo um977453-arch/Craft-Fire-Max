@@ -36,7 +36,13 @@
     <string name="admin_server_off">Server is OFFLINE</string>
     <string name="admin_sign_in_hint">Admin Sign-In</string>
     <string name="security_tamper_warning">App integrity check flagged a modified build. Competitive scoring may be restricted.</string>
-    <string name="ota_updating_title">DOWNLOADING AUTO-UPDATE…</string>
+    <string name="ota_updating_title">DOWNLOADING UPDATE…</string>
     <string name="ota_extracting_title">APPLYING GAME UPDATE…</string>
+    <string name="ota_checking_title">CHECKING FOR UPDATES…</string>
+    <string name="ota_available_title">NEW UPDATE AVAILABLE</string>
+    <string name="ota_available_subtitle">Tap UPDATE to download the latest bundles, banners &amp; game fixes automatically.</string>
+    <string name="ota_update_now_button">UPDATE NOW</string>
+    <string name="ota_update_later_button">Later</string>
     <string name="ota_updated_toast">Craft Fire updated automatically to v%1$d!</string>
+    <string name="ota_updated_tag_toast">Craft Fire updated to %1$s!</string>
 </resources>

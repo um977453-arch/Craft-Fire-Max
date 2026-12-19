@@ -21,16 +21,31 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Package OTA web bundle and compute SHA-256
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
         run: |
           if [ ! -f "app/src/main/assets/www/index.html" ]; then
             echo "Missing app/src/main/assets/www/index.html" >&2
             exit 1
           fi
-          rm -f craftfire-ota-bundle.zip craftfire-ota-sha256.txt
+          rm -f craftfire-ota-bundle.zip craftfire-ota-sha256.txt ota-manifest.json
           (cd app/src/main/assets/www && zip -r "${GITHUB_WORKSPACE}/craftfire-ota-bundle.zip" .)
-          sha256sum craftfire-ota-bundle.zip | awk '{print $1}' > craftfire-ota-sha256.txt
-          echo "OTA Bundle SHA-256: $(cat craftfire-ota-sha256.txt)"
-          ls -lh craftfire-ota-bundle.zip craftfire-ota-sha256.txt
+          SHA_VALUE="$(sha256sum craftfire-ota-bundle.zip | awk '{print $1}')"
+          SIZE_BYTES="$(stat -c%s craftfire-ota-bundle.zip)"
+          TAG="ota-v${RUN_NUMBER}"
+          echo "$SHA_VALUE" > craftfire-ota-sha256.txt
+          cat > ota-manifest.json <<EOF
+          {
+            "version": ${RUN_NUMBER},
+            "tag": "${TAG}",
+            "sha256": "${SHA_VALUE}",
+            "size": ${SIZE_BYTES},
+            "url": "https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/craftfire-ota-bundle.zip",
+            "notes": "New Craft Fire update v${RUN_NUMBER} is ready. Tap UPDATE to get the latest bundles, banners & fixes."
+          }
+          EOF
+          echo "OTA Bundle SHA-256: ${SHA_VALUE} (${SIZE_BYTES} bytes)"
+          ls -lh craftfire-ota-bundle.zip craftfire-ota-sha256.txt ota-manifest.json
 
       - name: Create new immutable GitHub Release (latest)
         env:
@@ -43,7 +58,7 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             TAG="ota-v${RUN_NUMBER}-$(date +%s)"
           fi
-          gh release create "$TAG" craftfire-ota-bundle.zip craftfire-ota-sha256.txt \
+          gh release create "$TAG" craftfire-ota-bundle.zip craftfire-ota-sha256.txt ota-manifest.json \
             --title "Craft Fire OTA v${RUN_NUMBER}" \
             --notes "$NOTES" \
             --latest
