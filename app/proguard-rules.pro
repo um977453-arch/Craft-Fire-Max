@@ -26,11 +26,18 @@
 -keep class com.example.firebase.** { *; }
 
 # Unity Ads SDK
--keepattributes SourceFile,LineNumberTable
 -keep class com.unity3d.ads.** { *; }
 -keep class com.unity3d.services.** { *; }
 -dontwarn com.unity3d.ads.**
 -dontwarn com.unity3d.services.**
+
+# Strip verbose/debug/info logs from release builds
+-assumenosideeffects class android.util.Log {
+    public static int v(...);
+    public static int d(...);
+    public static int i(...);
+    public static int w(...);
+}
 
 # Firebase & Google Credential Manager
 -keep class com.google.firebase.** { *; }

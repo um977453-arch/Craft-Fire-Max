@@ -84,14 +84,20 @@ object OtaUpdateManager {
         onProgress(OtaUpdateState.Downloading(0, targetVersion))
       }
 
-      // 1. Download HTTPS zip safely with redirects limited and size capped
+      // 1. Download HTTPS zip safely with redirects limited, host-validated, and size capped
       var currentUrl = cleanUrl
+      val initialHost = URL(cleanUrl).host.lowercase()
       var conn: HttpURLConnection? = null
       var redirects = 0
       while (redirects < 5) {
         val u = URL(currentUrl)
-        if (!u.protocol.equals("https", ignoreCase = true)) {
-          return@withContext OtaUpdateState.Failed("Blocked non-HTTPS update URL.")
+        val host = u.host.lowercase()
+        val hostAllowed =
+          host == initialHost ||
+            host == "github.com" ||
+            host.endsWith(".githubusercontent.com")
+        if (!u.protocol.equals("https", ignoreCase = true) || !hostAllowed) {
+          return@withContext OtaUpdateState.Failed("Blocked untrusted update URL host.")
         }
         val c = (u.openConnection() as HttpURLConnection).apply {
           connectTimeout = 15_000

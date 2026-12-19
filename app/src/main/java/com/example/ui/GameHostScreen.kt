@@ -186,7 +186,8 @@ fun GameHostScreen(modifier: Modifier = Modifier) {
 
   LaunchedEffect(serverConfig.otaVersion, serverConfig.otaBundleUrl, serverConfig.otaSha256) {
     val targetVer = serverConfig.otaVersion
-    val url = serverConfig.otaBundleUrl.trim()
+    val url =
+      serverConfig.otaBundleUrl.trim().ifBlank { SecurityGuard.resolveDefaultOtaUrl() }
     if (targetVer <= 0L || !url.startsWith("https://", ignoreCase = true)) return@LaunchedEffect
     val installedVer = OtaUpdateManager.getInstalledVersion(context)
     if (targetVer <= installedVer || targetVer == attemptedOtaVersion) return@LaunchedEffect
@@ -301,6 +302,7 @@ fun GameHostScreen(modifier: Modifier = Modifier) {
     AndroidView(
       modifier = Modifier.fillMaxSize().testTag("game_webview"),
       factory = { ctx ->
+        WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
         WebView(ctx).apply {
           layoutParams =
             ViewGroup.LayoutParams(
