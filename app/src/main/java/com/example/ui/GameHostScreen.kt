@@ -124,6 +124,7 @@ fun GameHostScreen(modifier: Modifier = Modifier) {
   var pendingOtaRelease by remember { mutableStateOf<OtaReleaseInfo?>(null) }
   var otaDismissedTag by remember { mutableStateOf("") }
   var isOtaInstalling by remember { mutableStateOf(false) }
+  var lastOtaCheckMs by remember { mutableLongStateOf(0L) }
 
   var webViewRef by remember { mutableStateOf<WebView?>(null) }
   var pendingFileCallback by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
@@ -215,6 +216,7 @@ fun GameHostScreen(modifier: Modifier = Modifier) {
         Toast.makeText(context, toastText, Toast.LENGTH_LONG).show()
         pageLoaded = false
         hasLoadError = false
+        webViewRef?.clearCache(true)
         webViewRef?.loadUrl(LocalAssetInterceptor.START_URL)
         otaState = OtaUpdateState.Idle
       } else if (result is OtaUpdateState.Failed) {
@@ -225,13 +227,23 @@ fun GameHostScreen(modifier: Modifier = Modifier) {
     }
   }
 
+  fun checkGithubUpdateIfNeeded(force: Boolean = false) {
+    if (isOtaInstalling || pendingOtaRelease != null) return
+    val now = System.currentTimeMillis()
+    if (!force && now - lastOtaCheckMs < 15_000L) return
+    lastOtaCheckMs = now
+    coroutineScope.launch {
+      val latest = OtaUpdateManager.fetchLatestAvailableRelease(context)
+      if (latest != null && latest.tag != otaDismissedTag && !isOtaInstalling) {
+        pendingOtaRelease = latest
+        otaState = OtaUpdateState.Available(latest)
+      }
+    }
+  }
+
   // Zero-admin automatic update check directly against GitHub Releases on every app start
   LaunchedEffect(Unit) {
-    val latest = OtaUpdateManager.fetchLatestAvailableRelease(context)
-    if (latest != null && latest.tag != otaDismissedTag && !isOtaInstalling) {
-      pendingOtaRelease = latest
-      otaState = OtaUpdateState.Available(latest)
-    }
+    checkGithubUpdateIfNeeded(force = true)
   }
 
   // Optional Admin Panel override: still surfaces the same one-tap UPDATE button if bumped higher
@@ -291,7 +303,10 @@ fun GameHostScreen(modifier: Modifier = Modifier) {
     val observer = LifecycleEventObserver { _, event ->
       val wv = webViewRef ?: return@LifecycleEventObserver
       when (event) {
-        Lifecycle.Event.ON_RESUME -> wv.onResume()
+        Lifecycle.Event.ON_RESUME -> {
+          wv.onResume()
+          checkGithubUpdateIfNeeded(force = false)
+        }
         Lifecycle.Event.ON_PAUSE -> wv.onPause()
         else -> Unit
       }
@@ -375,7 +390,7 @@ fun GameHostScreen(modifier: Modifier = Modifier) {
             builtInZoomControls = false
             displayZoomControls = false
             javaScriptCanOpenWindowsAutomatically = false
-            cacheMode = WebSettings.LOAD_DEFAULT
+            cacheMode = WebSettings.LOAD_NO_CACHE
           }
 
           addJavascriptInterface(

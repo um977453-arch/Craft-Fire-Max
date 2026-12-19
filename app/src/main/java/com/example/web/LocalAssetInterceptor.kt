@@ -17,7 +17,9 @@ object LocalAssetInterceptor {
       "Access-Control-Allow-Methods" to "GET, POST, OPTIONS",
       "Access-Control-Allow-Headers" to "*",
       "Cross-Origin-Resource-Policy" to "cross-origin",
-      "Cache-Control" to "no-cache",
+      "Cache-Control" to "no-store, no-cache, must-revalidate, max-age=0",
+      "Pragma" to "no-cache",
+      "Expires" to "0",
     )
 
   fun shouldHandle(uri: Uri?): Boolean =

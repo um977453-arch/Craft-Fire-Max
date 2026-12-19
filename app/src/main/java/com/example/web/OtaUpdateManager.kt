@@ -96,13 +96,14 @@ object OtaUpdateManager {
   private fun openSafeHttpsConnection(
     startUrl: String,
     acceptHeader: String,
-    connectTimeoutMs: Int = 10_000,
-    readTimeoutMs: Int = 15_000,
+    connectTimeoutMs: Int = 15_000,
+    readTimeoutMs: Int = 25_000,
+    identityEncoding: Boolean = false,
   ): HttpURLConnection? {
     var currentUrl = startUrl.trim()
     val initialHost = runCatching { URL(currentUrl).host.lowercase() }.getOrNull() ?: return null
     var redirects = 0
-    while (redirects < 5) {
+    while (redirects < 6) {
       val u = URL(currentUrl)
       if (!u.protocol.equals("https", ignoreCase = true) || !isTrustedHost(u.host, initialHost)) {
         return null
@@ -115,16 +116,21 @@ object OtaUpdateManager {
         setRequestProperty("Accept", acceptHeader)
         setRequestProperty("User-Agent", "CraftFire-Android-OTA")
         setRequestProperty("Cache-Control", "no-cache")
+        if (identityEncoding) {
+          setRequestProperty("Accept-Encoding", "identity")
+        }
       }
       c.connect()
       val code = c.responseCode
       if (code in 300..399) {
-        val nextLoc = c.getHeaderField("Location").orEmpty()
+        val nextLoc = c.getHeaderField("Location").orEmpty().trim()
         c.disconnect()
-        if (!nextLoc.startsWith("https://", ignoreCase = true)) {
+        if (nextLoc.isEmpty()) return null
+        val resolvedUrl = runCatching { URL(u, nextLoc).toString() }.getOrNull() ?: return null
+        if (!resolvedUrl.startsWith("https://", ignoreCase = true)) {
           return null
         }
-        currentUrl = nextLoc
+        currentUrl = resolvedUrl
         redirects++
         continue
       }
@@ -190,8 +196,8 @@ object OtaUpdateManager {
           openSafeHttpsConnection(
             startUrl = manifestUrl,
             acceptHeader = "application/json,text/plain,*/*",
-            connectTimeoutMs = 8_000,
-            readTimeoutMs = 10_000,
+            connectTimeoutMs = 15_000,
+            readTimeoutMs = 20_000,
           ) ?: return@runCatching null
         try {
           val text = readSmallUtf8Body(conn) ?: return@runCatching null
@@ -324,7 +330,8 @@ object OtaUpdateManager {
           startUrl = cleanUrl,
           acceptHeader = "application/zip,application/octet-stream,*/*",
           connectTimeoutMs = 15_000,
-          readTimeoutMs = 30_000,
+          readTimeoutMs = 45_000,
+          identityEncoding = true,
         ) ?: return@withContext OtaUpdateState.Failed("Blocked or unreachable update server.")
 
       if (activeConn.responseCode != HttpURLConnection.HTTP_OK) {
@@ -446,8 +453,20 @@ object OtaUpdateManager {
       // Atomic swap into active directory with rollback backup
       if (backupDir.exists()) backupDir.deleteRecursively()
       val hadActive = activeDir.exists() && activeDir.renameTo(backupDir)
-      if (!stagingDir.renameTo(activeDir)) {
-        if (hadActive) backupDir.renameTo(activeDir)
+      val swapped =
+        if (stagingDir.renameTo(activeDir)) {
+          true
+        } else {
+          // Fallback if renameTo fails on some Android filesystems while streams are closing
+          runCatching {
+            if (activeDir.exists()) activeDir.deleteRecursively()
+            stagingDir.copyRecursively(activeDir, overwrite = true)
+            stagingDir.deleteRecursively()
+            true
+          }.getOrDefault(false)
+        }
+      if (!swapped) {
+        if (hadActive && backupDir.exists()) backupDir.renameTo(activeDir)
         stagingDir.deleteRecursively()
         return@withContext OtaUpdateState.Failed("Could not activate update bundle.")
       }
